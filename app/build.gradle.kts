@@ -1,7 +1,28 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
+
+val railcoreApiKey: String = run {
+    val envKey = System.getenv("RAILCORE_API_KEY")?.trim()
+    if (!envKey.isNullOrEmpty()) {
+        envKey
+    } else {
+        val localPropsFile = rootProject.file("local.properties")
+        val props = Properties()
+        if (localPropsFile.exists()) {
+            localPropsFile.inputStream().use { props.load(it) }
+        }
+        props.getProperty("RAILCORE_API_KEY")?.trim().orEmpty()
+    }
+}
+
+val escapedRailcoreApiKey: String = railcoreApiKey
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
 
 android {
     namespace = "com.railfinder"
@@ -19,6 +40,7 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "RAILCORE_API_KEY", "\"$escapedRailcoreApiKey\"")
     }
 
     buildTypes {
@@ -38,6 +60,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -63,6 +86,12 @@ dependencies {
     // Haze 2.3.0 for iOS-style liquid glass effects
     implementation(libs.haze)
     implementation(libs.haze.glass)
+
+    // Networking & JSON parsing (RailCore v1 API)
+    implementation(libs.retrofit)
+    implementation(libs.retrofit.converter.kotlinx.serialization)
+    implementation(libs.okhttp)
+    implementation(libs.kotlinx.serialization.json)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

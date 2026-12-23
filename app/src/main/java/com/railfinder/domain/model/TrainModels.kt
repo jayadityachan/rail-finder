@@ -127,10 +127,22 @@ data class TrainRoute(
     val operatingDays: String,
     val totalDuration: String,
     val avgSpeedKmph: Int,
-    val stops: List<StationStop>
+    val stops: List<StationStop>,
+    val liveSpeedKmph: Float? = null,
+    val statusText: String? = null,
+    val liveStatus: String? = null,
+    val speedBasis: String? = null,
+    val progressPercent: Float? = null,
+    val segmentProgressFraction: Float? = null,
+    val freshnessLabel: String? = null,
+    val lastReportedAt: String? = null,
+    val isLive: Boolean = false
 ) {
     val totalDistanceKm: Int
         get() = stops.lastOrNull()?.distanceKm ?: 0
+
+    val effectiveSpeedKmph: Float
+        get() = (liveSpeedKmph ?: avgSpeedKmph.toFloat()).coerceAtLeast(0f)
 
     val currentStopIndex: Int
         get() = stops.indexOfFirst { it.status == StationStatus.CURRENT }
@@ -146,10 +158,12 @@ data class TrainRoute(
         get() = stops.getOrNull(currentStopIndex)
 
     val approachingStop: StationStop?
-        get() = stops.getOrNull(currentStopIndex + 1)
+        get() = stops.firstOrNull { it.status == StationStatus.APPROACHING }
+            ?: stops.getOrNull(currentStopIndex + 1)
 
     val progressFraction: Float
         get() {
+            progressPercent?.let { return (it / 100f).coerceIn(0f, 1f) }
             val total = totalDistanceKm.takeIf { it > 0 } ?: return 0f
             val current = currentStop?.distanceKm ?: 0
             return (current.toFloat() / total.toFloat()).coerceIn(0f, 1f)

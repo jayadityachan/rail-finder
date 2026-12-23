@@ -2,6 +2,7 @@ package com.railfinder.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,7 +10,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -41,10 +44,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,16 +66,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
@@ -113,6 +129,7 @@ private val GlassMergeDistance = 16.dp
  *   read and morph together as a single liquid-glass control
  * - Sleek frosted-glass slide-in drawer to pick sample trains or manually switch all 4 liveries
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RailFinderScreen(
     uiState: RailFinderUiState,
@@ -120,7 +137,11 @@ fun RailFinderScreen(
     onSelectStop: (Int) -> Unit,
     onViewModeChange: (RouteViewMode) -> Unit,
     onToggleDarkMode: () -> Unit,
-    onSelectLivery: (TrainLivery) -> Unit = {}
+    onSelectLivery: (TrainLivery) -> Unit = {},
+    onSearchQueryChange: (String) -> Unit = {},
+    onSearchTrain: (String) -> Boolean = { false },
+    onRefresh: () -> Unit = {},
+    onDismissBanner: () -> Unit = {}
 ) {
     val palette = LocalLiveryPalette.current
     val hazeState = rememberHazeState()
@@ -221,54 +242,135 @@ fun RailFinderScreen(
         ) { mode ->
             when (mode) {
                 RouteViewMode.LIVE_TRACK -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(
-                                top = statusBarTop + 78.dp,
-                                bottom = navBarBottom + 104.dp
+                    val pullState = rememberPullToRefreshState()
+                    PullToRefreshBox(
+                        isRefreshing = uiState.isRefreshing,
+                        onRefresh = onRefresh,
+                        state = pullState,
+                        indicator = {
+                            PullToRefreshDefaults.Indicator(
+                                state = pullState,
+                                isRefreshing = uiState.isRefreshing,
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = statusBarTop + 68.dp),
+                                containerColor = if (uiState.isDarkMode) Color(0xFF1A2438) else Color.White,
+                                color = if (uiState.isDarkMode) palette.nightGlow else palette.primary
                             )
+                        },
+                        modifier = Modifier.fillMaxSize()
                     ) {
-                        LiveTrackView(
-                            route = displayRoute,
-                            hazeState = hazeState,
-                            selectedStopIndex = uiState.selectedStopIndex,
-                            onStopSelected = onSelectStop
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(
+                                    top = statusBarTop + 78.dp,
+                                    bottom = navBarBottom + 104.dp
+                                )
+                        ) {
+                            LiveTrackView(
+                                route = displayRoute,
+                                hazeState = hazeState,
+                                selectedStopIndex = uiState.selectedStopIndex,
+                                onStopSelected = onSelectStop,
+                                freshnessLabel = uiState.freshnessLabel ?: displayRoute.freshnessLabel,
+                                isRefreshing = uiState.isRefreshing || uiState.isLoading,
+                                onRefresh = onRefresh
+                            )
+                        }
                     }
                 }
 
                 RouteViewMode.TABLE -> {
-                    RouteTableView(
-                        route = displayRoute,
-                        hazeState = hazeState,
-                        selectedStopIndex = uiState.selectedStopIndex,
-                        onStopSelected = onSelectStop,
-                        contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = statusBarTop + 78.dp,
-                            bottom = navBarBottom + 104.dp
+                    val pullState = rememberPullToRefreshState()
+                    PullToRefreshBox(
+                        isRefreshing = uiState.isRefreshing,
+                        onRefresh = onRefresh,
+                        state = pullState,
+                        indicator = {
+                            PullToRefreshDefaults.Indicator(
+                                state = pullState,
+                                isRefreshing = uiState.isRefreshing,
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = statusBarTop + 68.dp),
+                                containerColor = if (uiState.isDarkMode) Color(0xFF1A2438) else Color.White,
+                                color = if (uiState.isDarkMode) palette.nightGlow else palette.primary
+                            )
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        RouteTableView(
+                            route = displayRoute,
+                            hazeState = hazeState,
+                            selectedStopIndex = uiState.selectedStopIndex,
+                            onStopSelected = onSelectStop,
+                            freshnessLabel = uiState.freshnessLabel ?: displayRoute.freshnessLabel,
+                            isRefreshing = uiState.isRefreshing || uiState.isLoading,
+                            onRefresh = onRefresh,
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = statusBarTop + 78.dp,
+                                bottom = navBarBottom + 104.dp
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
 
         // 3. Top Floating Glass Bar (hamburger menu | RAIL FINDER | Day/Night sun-moon pill)
-        TopFloatingGlassBar(
-            glassInput = glassInput,
-            isDarkMode = uiState.isDarkMode,
-            nightProgress = nightProgress,
-            onMenuClick = { isDrawerOpen = true },
-            onToggleDarkMode = onToggleDarkMode,
+        Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-        )
+                .statusBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            TopFloatingGlassBar(
+                glassInput = glassInput,
+                isDarkMode = uiState.isDarkMode,
+                nightProgress = nightProgress,
+                onMenuClick = { isDrawerOpen = true },
+                onToggleDarkMode = onToggleDarkMode,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            )
+
+            AnimatedVisibility(
+                visible = uiState.isLoading,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                LinearProgressIndicator(
+                    color = if (uiState.isDarkMode) palette.nightGlow else palette.primary,
+                    trackColor = Color.Transparent,
+                    modifier = Modifier
+                        .fillMaxWidth(0.62f)
+                        .height(2.5.dp)
+                        .clip(RoundedCornerShape(50))
+                )
+            }
+
+            AnimatedVisibility(
+                visible = !uiState.statusBanner.isNullOrBlank(),
+                enter = fadeIn() + slideInVertically { -it / 2 },
+                exit = fadeOut() + slideOutVertically { -it / 2 }
+            ) {
+                StatusGlassBanner(
+                    message = uiState.statusBanner.orEmpty(),
+                    isError = uiState.isBannerError,
+                    glassInput = glassInput,
+                    onDismiss = onDismissBanner,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp)
+                )
+            }
+        }
 
         // 4. Bottom Floating Glass Switcher (Live Track / Table View merged inside hazeGlassContainer)
         BottomFloatingGlassSwitcher(
@@ -296,7 +398,13 @@ fun RailFinderScreen(
                 onSelectLivery = { livery ->
                     onSelectLivery(livery)
                 },
-                onToggleDarkMode = onToggleDarkMode
+                onToggleDarkMode = onToggleDarkMode,
+                onSearchQueryChange = onSearchQueryChange,
+                onSearchTrain = { query ->
+                    if (onSearchTrain(query)) {
+                        isDrawerOpen = false
+                    }
+                }
             )
         }
     }
@@ -772,6 +880,71 @@ private fun SwitcherPillSegment(
 }
 
 @Composable
+private fun StatusGlassBanner(
+    message: String,
+    isError: Boolean,
+    glassInput: HazeInput,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalLiveryPalette.current
+    val shape = remember { RoundedCornerShape(16.dp) }
+    val targetTint = if (palette.isDark) {
+        if (isError) Color(0xFF2D171C).copy(alpha = 0.72f) else Color(0xFF142034).copy(alpha = 0.68f)
+    } else {
+        if (isError) Color(0xFFFFF1F2).copy(alpha = 0.80f) else Color.White.copy(alpha = 0.74f)
+    }
+    val animatedTint = animateColorAsState(
+        targetValue = targetTint,
+        animationSpec = ColorMotionSpring,
+        label = "statusBannerTint"
+    )
+    val accentColor = if (isError) palette.delayHighColor else palette.delayMinorColor
+    val bannerStyle = remember(shape) {
+        GlassStyle.regular.then {
+            tint(animatedTint.value)
+            shape(shape)
+        }
+    }
+
+    Row(
+        modifier = modifier
+            .hazeGlass(input = glassInput, style = bannerStyle)
+            .border(
+                width = 0.75.dp,
+                color = accentColor.copy(alpha = if (palette.isDark) 0.45f else 0.35f),
+                shape = shape
+            )
+            .clip(shape)
+            .clickable(onClick = onDismiss)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(accentColor)
+        )
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+            color = palette.inkPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        CloseCrossIcon(
+            color = palette.inkSecondary,
+            modifier = Modifier
+                .size(10.dp)
+                .padding(1.dp)
+        )
+    }
+}
+
+@Composable
 private fun FrostedGlassDrawerOverlay(
     uiState: RailFinderUiState,
     activeLivery: TrainLivery,
@@ -780,8 +953,11 @@ private fun FrostedGlassDrawerOverlay(
     onDismiss: () -> Unit,
     onSelectRoute: (Int) -> Unit,
     onSelectLivery: (TrainLivery) -> Unit,
-    onToggleDarkMode: () -> Unit
+    onToggleDarkMode: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onSearchTrain: (String) -> Unit
 ) {
+    val keyboardController = LocalSoftwareKeyboardController.current
     val palette = LocalLiveryPalette.current
     val density = LocalDensity.current
     val drawerShape = remember { RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp) }
@@ -868,7 +1044,7 @@ private fun FrostedGlassDrawerOverlay(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Sample trains & liveries",
+                            text = "Live search, trains & liveries",
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.inkSecondary
                         )
@@ -900,6 +1076,163 @@ private fun FrostedGlassDrawerOverlay(
                 )
                 Spacer(modifier = Modifier.height(16.dp))
 
+                // Section 0: Live Train Search
+                Text(
+                    text = "LIVE TRAIN SEARCH",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        letterSpacing = 1.6.sp
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    color = palette.inkSecondary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                val accentColor = if (palette.isDark) palette.nightGlow else palette.primary
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.inkPrimary.copy(alpha = if (palette.isDark) 0.10f else 0.05f))
+                        .border(
+                            width = 0.85.dp,
+                            color = if (uiState.searchError != null) {
+                                palette.delayHighColor.copy(alpha = 0.65f)
+                            } else {
+                                palette.glassEdge.copy(alpha = if (palette.isDark) 0.36f else 0.60f)
+                            },
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (uiState.searchQuery.isEmpty()) {
+                            Text(
+                                text = "e.g. 22301, 12951, 12002",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                                color = palette.inkSecondary.copy(alpha = 0.72f),
+                                maxLines = 1
+                            )
+                        }
+                        BasicTextField(
+                            value = uiState.searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = palette.inkPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.8.sp
+                            ),
+                            cursorBrush = SolidColor(accentColor),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Characters,
+                                keyboardType = KeyboardType.Ascii,
+                                imeAction = ImeAction.Search
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    keyboardController?.hide()
+                                    onSearchTrain(uiState.searchQuery)
+                                }
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (uiState.searchQuery.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .clickable { onSearchQueryChange("") },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CloseCrossIcon(
+                                color = palette.inkSecondary,
+                                modifier = Modifier.size(9.dp)
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.primary.copy(alpha = if (palette.isDark) 0.78f else 0.90f))
+                            .clickable {
+                                keyboardController?.hide()
+                                onSearchTrain(uiState.searchQuery)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Track",
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                if (!uiState.searchError.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = uiState.searchError,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = palette.delayHighColor
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf("22301", "12951", "12002").forEach { suggestion ->
+                        val isActive = uiState.trackedTrainNumber.equals(suggestion, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    if (isActive) {
+                                        palette.primary.copy(alpha = if (palette.isDark) 0.34f else 0.14f)
+                                    } else {
+                                        palette.inkPrimary.copy(alpha = if (palette.isDark) 0.08f else 0.045f)
+                                    }
+                                )
+                                .border(
+                                    width = 0.7.dp,
+                                    color = if (isActive) {
+                                        accentColor.copy(alpha = 0.55f)
+                                    } else {
+                                        palette.inkSecondary.copy(alpha = 0.18f)
+                                    },
+                                    shape = RoundedCornerShape(50)
+                                )
+                                .clickable {
+                                    keyboardController?.hide()
+                                    onSearchQueryChange(suggestion)
+                                    onSearchTrain(suggestion)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = suggestion,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isActive) accentColor else palette.inkSecondary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
                 // Section 1: Sample Trains
                 Text(
                     text = "SAMPLE TRAINS",
@@ -916,7 +1249,7 @@ private fun FrostedGlassDrawerOverlay(
                     uiState.routes.forEachIndexed { index, route ->
                         DrawerTrainCard(
                             route = route,
-                            selected = index == uiState.selectedRouteIndex,
+                            selected = uiState.trackedTrainNumber.equals(route.trainNumber, ignoreCase = true),
                             onClick = { onSelectRoute(index) }
                         )
                     }

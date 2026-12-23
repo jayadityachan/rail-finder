@@ -111,8 +111,11 @@ fun LiveTrackView(
     selectedStopIndex: Int,
     onStopSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    liveProgressFraction: Float = 0f,
-    trainSpeedKmh: Float = route.avgSpeedKmph.toFloat()
+    liveProgressFraction: Float = route.segmentProgressFraction ?: 0f,
+    trainSpeedKmh: Float = route.effectiveSpeedKmph,
+    freshnessLabel: String? = route.freshnessLabel,
+    isRefreshing: Boolean = false,
+    onRefresh: (() -> Unit)? = null
 ) {
     val palette = LocalLiveryPalette.current
     val stops = route.stops
@@ -179,6 +182,39 @@ fun LiveTrackView(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     DelayBadge(delayMinutes = currentStop?.delayMinutes ?: 0)
+                    if (onRefresh != null) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        CompactGlassRefreshButton(
+                            isRefreshing = isRefreshing,
+                            pulseProgress = pulseProgress,
+                            onClick = onRefresh
+                        )
+                    }
+                }
+
+                if (!route.statusText.isNullOrBlank() || !freshnessLabel.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = route.statusText.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            color = palette.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (!freshnessLabel.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            FreshnessIndicatorChip(
+                                label = freshnessLabel,
+                                isLive = route.isLive
+                            )
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -209,6 +245,8 @@ fun LiveTrackView(
                 ) {
                     LiveStatusPill(
                         speedKmh = trainSpeedKmh,
+                        isLive = route.isLive,
+                        liveStatus = route.liveStatus,
                         pulseProgress = pulseProgress
                     )
                     TrackMetaItem(
@@ -340,8 +378,8 @@ private fun LiveScrollableTrackStage(
         val latestCurrentStopIndex by rememberUpdatedState(currentStopIndex)
         val latestAnimatedProgress by rememberUpdatedState(animatedProgress)
 
-        // Snap directly to the train's live position on initial render or when switching trains
-        LaunchedEffect(route.trainNumber, slotWidthPx.roundToInt()) {
+        // Snap directly to the train's live position on initial render, live update, or train switch
+        LaunchedEffect(route.trainNumber, route.isLive, currentStopIndex, slotWidthPx.roundToInt()) {
             if (slotWidthPx > 0f) {
                 val targetOffset = (animatedProgress * slotWidthPx).roundToInt()
                 listState.scrollToItem(
@@ -486,13 +524,18 @@ private fun LiveScrollableTrackStage(
                     contentPadding = PaddingValues(horizontal = sidePadding),
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    val hasExplicitApproaching = stops.any { it.status == StationStatus.APPROACHING }
                     itemsIndexed(
                         items = stops,
                         key = { index, stop -> "${route.trainNumber}_${index}_${stop.code}" }
                     ) { index, stop ->
                         val isPrevious = index == currentStopIndex - 1
                         val isCurrent = index == currentStopIndex
-                        val isApproaching = index == currentStopIndex + 1
+                        val isApproaching = if (hasExplicitApproaching) {
+                            stop.status == StationStatus.APPROACHING
+                        } else {
+                            index == currentStopIndex + 1
+                        }
 
                         StationCorridorSlot(
                             stop = stop,
@@ -1018,16 +1061,30 @@ private fun LiveRailAnchorMarker(
 @Composable
 private fun LiveStatusPill(
     speedKmh: Float,
+    isLive: Boolean,
+    liveStatus: String?,
     pulseProgress: Float
 ) {
     val palette = LocalLiveryPalette.current
-    val liveColor = palette.onTimeColor
+    val isStationary = speedKmh <= 0.5f
+    val pillColor = when {
+        !isLive -> palette.delayMinorColor
+        isStationary -> palette.primary
+        else -> palette.onTimeColor
+    }
+    val statusText = when {
+        !isLive -> "DEMO · ${speedKmh.roundToInt()} km/h"
+        isStationary && liveStatus.equals("AT_STATION", ignoreCase = true) -> "AT STN · 0 km/h"
+        isStationary && liveStatus.equals("COMPLETED", ignoreCase = true) -> "ENDED · 0 km/h"
+        isStationary -> "HALTED · 0 km/h"
+        else -> "LIVE · ${speedKmh.roundToInt()} km/h"
+    }
 
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(liveColor.copy(alpha = if (palette.isDark) 0.16f else 0.12f))
-            .border(0.75.dp, liveColor.copy(alpha = 0.40f), RoundedCornerShape(50))
+            .background(pillColor.copy(alpha = if (palette.isDark) 0.16f else 0.12f))
+            .border(0.75.dp, pillColor.copy(alpha = 0.40f), RoundedCornerShape(50))
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -1038,25 +1095,109 @@ private fun LiveStatusPill(
         ) {
             Canvas(modifier = Modifier.size(10.dp)) {
                 val center = Offset(size.width / 2f, size.height / 2f)
+                if (isLive && !isStationary) {
+                    drawCircle(
+                        color = pillColor.copy(alpha = (1f - pulseProgress) * 0.55f),
+                        radius = 2.4.dp.toPx() + pulseProgress * 2.6.dp.toPx(),
+                        center = center
+                    )
+                }
                 drawCircle(
-                    color = liveColor.copy(alpha = (1f - pulseProgress) * 0.55f),
-                    radius = 2.4.dp.toPx() + pulseProgress * 2.6.dp.toPx(),
-                    center = center
-                )
-                drawCircle(
-                    color = liveColor,
+                    color = pillColor,
                     radius = 2.6.dp.toPx(),
                     center = center
                 )
             }
         }
         Text(
-            text = "LIVE · ${speedKmh.roundToInt()} km/h",
+            text = statusText,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            color = liveColor,
+            color = if (isStationary && palette.isDark) palette.nightGlow else pillColor,
             maxLines = 1
         )
+    }
+}
+
+@Composable
+internal fun FreshnessIndicatorChip(
+    label: String,
+    isLive: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalLiveryPalette.current
+    val dotColor = if (isLive) palette.onTimeColor else palette.delayMinorColor
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(palette.inkPrimary.copy(alpha = if (palette.isDark) 0.10f else 0.05f))
+            .border(0.6.dp, palette.glassEdge.copy(alpha = 0.30f), RoundedCornerShape(50))
+            .padding(horizontal = 7.dp, vertical = 2.5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(dotColor)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+            color = palette.inkSecondary,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+internal fun CompactGlassRefreshButton(
+    isRefreshing: Boolean,
+    pulseProgress: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalLiveryPalette.current
+    val iconColor = if (palette.isDark) palette.nightGlow else palette.primary
+    val rotationDeg = if (isRefreshing) pulseProgress * 360f else 0f
+
+    Box(
+        modifier = modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .background(palette.inkPrimary.copy(alpha = if (palette.isDark) 0.12f else 0.06f))
+            .border(0.7.dp, palette.glassEdge.copy(alpha = 0.38f), CircleShape)
+            .clickable(enabled = !isRefreshing, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(
+            modifier = Modifier
+                .size(14.dp)
+                .graphicsLayer { rotationZ = rotationDeg }
+        ) {
+            val stroke = 1.6.dp.toPx()
+            val inset = stroke
+            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+            drawArc(
+                color = iconColor,
+                startAngle = -35f,
+                sweepAngle = 290f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+            // Small arrow tip at upper right
+            val tipPath = Path().apply {
+                moveTo(size.width * 0.68f, size.height * 0.10f)
+                lineTo(size.width * 0.88f, size.height * 0.28f)
+                lineTo(size.width * 0.60f, size.height * 0.32f)
+                close()
+            }
+            drawPath(path = tipPath, color = iconColor)
+        }
     }
 }
 

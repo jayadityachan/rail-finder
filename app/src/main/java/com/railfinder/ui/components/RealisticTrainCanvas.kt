@@ -1,5 +1,7 @@
 package com.railfinder.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,7 +59,12 @@ fun RealisticTrainCanvas(
     speedKmh: Float = 110f,
     modifier: Modifier = Modifier
 ) {
-    val currentSpeed by rememberUpdatedState(speedKmh.coerceAtLeast(0f))
+    val animatedSpeed by animateFloatAsState(
+        targetValue = speedKmh.coerceAtLeast(0f),
+        animationSpec = tween(durationMillis = 900),
+        label = "trainSpeedSmooth"
+    )
+    val currentSpeed by rememberUpdatedState(animatedSpeed)
 
     var sleeperPhase by remember { mutableFloatStateOf(0f) }
     var polePhase by remember { mutableFloatStateOf(0f) }
@@ -71,7 +78,7 @@ fun RealisticTrainCanvas(
                 if (lastFrameNanos != 0L) {
                     val dt = ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
                     val speedFactor = currentSpeed / 100f
-                    if (speedFactor > 0f) {
+                    if (speedFactor > 0.005f) {
                         // Foreground sleepers move fastest; distant OHE poles move slower for depth parallax
                         sleeperPhase = (sleeperPhase + dt * 3.1f * speedFactor) % 1f
                         polePhase = (polePhase + dt * 0.42f * speedFactor) % 1f

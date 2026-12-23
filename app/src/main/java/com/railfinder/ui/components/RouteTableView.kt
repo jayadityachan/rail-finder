@@ -90,7 +90,10 @@ fun RouteTableView(
     modifier: Modifier = Modifier,
     selectedStopIndex: Int = route.currentStopIndex,
     onStopSelected: (Int) -> Unit = {},
-    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+    freshnessLabel: String? = route.freshnessLabel,
+    isRefreshing: Boolean = false,
+    onRefresh: (() -> Unit)? = null
 ) {
     val palette = LocalLiveryPalette.current
     val glassInput = remember(hazeState) { HazeInput.Sources(hazeState) }
@@ -119,7 +122,11 @@ fun RouteTableView(
                 route = route,
                 glassInput = glassInput,
                 onTimeCount = onTimeCount,
-                delayedCount = delayedCount
+                delayedCount = delayedCount,
+                freshnessLabel = freshnessLabel,
+                isRefreshing = isRefreshing,
+                pulseProgress = pulseProgress,
+                onRefresh = onRefresh
             )
         }
 
@@ -194,7 +201,11 @@ private fun RouteSummaryGlassCard(
     route: TrainRoute,
     glassInput: HazeInput,
     onTimeCount: Int,
-    delayedCount: Int
+    delayedCount: Int,
+    freshnessLabel: String?,
+    isRefreshing: Boolean,
+    pulseProgress: Float,
+    onRefresh: (() -> Unit)?
 ) {
     val palette = LocalLiveryPalette.current
     val shape = remember { RoundedCornerShape(22.dp) }
@@ -262,6 +273,22 @@ private fun RouteSummaryGlassCard(
                         .clip(RoundedCornerShape(50))
                         .background(palette.inkPrimary.copy(alpha = if (palette.isDark) 0.10f else 0.06f))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+                if (onRefresh != null) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    CompactGlassRefreshButton(
+                        isRefreshing = isRefreshing,
+                        pulseProgress = pulseProgress,
+                        onClick = onRefresh
+                    )
+                }
+            }
+
+            if (!freshnessLabel.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                FreshnessIndicatorChip(
+                    label = freshnessLabel,
+                    isLive = route.isLive
                 )
             }
 
