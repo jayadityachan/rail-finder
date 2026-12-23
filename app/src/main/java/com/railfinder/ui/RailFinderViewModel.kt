@@ -2,6 +2,7 @@ package com.railfinder.ui
 
 import androidx.lifecycle.ViewModel
 import com.railfinder.data.MockTrainRepository
+import com.railfinder.domain.model.TrainLivery
 import com.railfinder.domain.model.TrainRoute
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,10 +19,14 @@ data class RailFinderUiState(
     val selectedRouteIndex: Int = 0,
     val selectedStopIndex: Int = MockTrainRepository.vandeBharat22301.currentStopIndex,
     val viewMode: RouteViewMode = RouteViewMode.LIVE_TRACK,
-    val isDarkMode: Boolean = false
+    val isDarkMode: Boolean = false,
+    val activeLiveryOverride: TrainLivery? = null
 ) {
     val activeRoute: TrainRoute
         get() = routes[selectedRouteIndex.coerceIn(routes.indices)]
+
+    val activeLivery: TrainLivery
+        get() = activeLiveryOverride ?: activeRoute.livery
 }
 
 class RailFinderViewModel : ViewModel() {
@@ -34,9 +39,14 @@ class RailFinderViewModel : ViewModel() {
             val safeIndex = index.coerceIn(state.routes.indices)
             state.copy(
                 selectedRouteIndex = safeIndex,
-                selectedStopIndex = state.routes[safeIndex].currentStopIndex
+                selectedStopIndex = state.routes[safeIndex].currentStopIndex,
+                activeLiveryOverride = null
             )
         }
+    }
+
+    fun selectLivery(livery: TrainLivery) {
+        _uiState.update { it.copy(activeLiveryOverride = livery) }
     }
 
     fun selectStop(stopIndex: Int) {

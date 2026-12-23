@@ -1,10 +1,15 @@
 package com.railfinder
 
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.railfinder.ui.RailFinderScreen
@@ -14,13 +19,29 @@ import com.railfinder.ui.theme.RailFinderTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                AndroidColor.TRANSPARENT,
+                AndroidColor.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.auto(
+                AndroidColor.TRANSPARENT,
+                AndroidColor.TRANSPARENT
+            )
+        )
         setContent {
             val viewModel: RailFinderViewModel = viewModel()
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val view = LocalView.current
+
+            SideEffect {
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !uiState.isDarkMode
+                controller.isAppearanceLightNavigationBars = !uiState.isDarkMode
+            }
 
             RailFinderTheme(
-                livery = uiState.activeRoute.livery,
+                livery = uiState.activeLivery,
                 darkTheme = uiState.isDarkMode
             ) {
                 RailFinderScreen(
@@ -28,7 +49,8 @@ class MainActivity : ComponentActivity() {
                     onSelectRoute = viewModel::selectRoute,
                     onSelectStop = viewModel::selectStop,
                     onViewModeChange = viewModel::setViewMode,
-                    onToggleDarkMode = viewModel::toggleDarkMode
+                    onToggleDarkMode = viewModel::toggleDarkMode,
+                    onSelectLivery = viewModel::selectLivery
                 )
             }
         }
