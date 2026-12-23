@@ -35,8 +35,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.railfinder.domain.model.TrainRoute
 import com.railfinder.ui.components.LiquidGlassCard
+import com.railfinder.ui.components.LiveTrackView
 import com.railfinder.ui.components.StationTableView
-import com.railfinder.ui.components.ThreeStationLiveSection
 import com.railfinder.ui.theme.LocalLiveryPalette
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -95,11 +95,13 @@ fun RailFinderScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(safePadding)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(vertical = 12.dp)
         ) {
             // Top bar
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -138,7 +140,8 @@ fun RailFinderScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 uiState.routes.forEachIndexed { index, route ->
@@ -156,7 +159,9 @@ fun RailFinderScreen(
             LiquidGlassCard(
                 hazeState = hazeState,
                 cornerRadius = 16.dp,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -183,7 +188,7 @@ fun RailFinderScreen(
 
             // Active view body
             when (uiState.viewMode) {
-                RouteViewMode.LIVE_TRACK -> ThreeStationLiveSection(
+                RouteViewMode.LIVE_TRACK -> LiveTrackView(
                     route = uiState.activeRoute,
                     hazeState = hazeState,
                     selectedStopIndex = uiState.selectedStopIndex,
@@ -192,7 +197,8 @@ fun RailFinderScreen(
 
                 RouteViewMode.TABLE -> StationTableView(
                     route = uiState.activeRoute,
-                    hazeState = hazeState
+                    hazeState = hazeState,
+                    modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
 
